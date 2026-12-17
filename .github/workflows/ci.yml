@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: swift build -c release --product dogsc-mcp
+      - name: Smoke test MCP handshake
+        run: |
+          set -euo pipefail
+          binary="$(swift build -c release --show-bin-path)/dogsc-mcp"
+          {
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+          } | "$binary" | ruby -rjson -e '
+            messages = STDIN.each_line.map { |line| JSON.parse(line) }
+            abort "missing initialize" unless messages.any? { |msg| msg.dig("result", "serverInfo", "name") == "dogsc" }
+            tools = messages.find { |msg| msg["id"] == 2 }&.dig("result", "tools")
+            abort "expected 38 tools" unless tools&.length == 38
+          '

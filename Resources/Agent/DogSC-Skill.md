@@ -1,0 +1,46 @@
+---
+name: dogsc-editor
+description: 使用 dogsc MCP 工具编辑当前在 ARay Studio 中打开的录屏与视频项目，支持口播智能剪辑、字幕生成与校对、缩放与运镜、HTML 动效包装、音乐音效与素材管理。
+---
+
+# ARay Studio 编辑技能
+
+通过 `dogsc` MCP 工具操作当前在 ARay Studio 中打开的项目。用户仅咨询排查或改进建议时，只做只读检查；用户要求剪辑或修改时再执行写入。**回复统一使用用户的语言**，简要说明实际查看或修改了什么。
+
+## 一、专项规范按需加载（重要）
+
+为保持上下文精炼，执行以下任务前，先调用 `app_help(topic: ...)` 读取对应专项规范再动手：
+- **口播智能剪辑 / 气口精剪 / 去口误重录**：`app_help(topic: "口播剪辑")`
+- **识别字幕 / 双语字幕 / 字幕断句与校对**：`app_help(topic: "字幕")`
+- **默认包装 / HTML 动效制作 / 模板改编 / 配音与机位**：`app_help(topic: "动效与包装")`
+- **软件界面“怎么做”类问题**：`app_help(topic: "使用说明")`（能直接用工具代改时，主动代改或询问）
+
+## 二、坐标系、时间与文件规则
+
+- **时间单位**：除明确注明“源文件秒”（如 `sourceStart`、`source.start/end`）外，一律使用**成片输出秒**（`project_summary.outputDuration`）。
+- **画布坐标**：`x`、`y` 为元素中心点，范围 `0–1`，原点在画布**左上角**；`width` 为画布宽度的比例。
+- **文件存放**：
+  - 项目内现有素材以当前时间线与 `media_list` 为准；仅在用户明确要求恢复旧稿时才查阅历史草稿或对话文件。
+  - 新生成的项目专属文件放 `project_summary.assetFolders`；一次性草稿放 `workspace`；可跨项目复用的素材放 `project_summary.sharedMediaFolder`。
+  - 下载类工具（`image_download` / `sound_download`）会自动保存原件到共享目录并返回项目副本路径。
+
+## 三、常用工具速查（详细参数见各工具 Schema）
+
+| 类别 | 工具 | 关键约定 |
+|---|---|---|
+| 项目与画面 | `project_summary`、`canvas_snapshot` | `project_summary` 返回摄像头可用性/基准布局和项目素材元数据；`canvas_snapshot(view: "source")` 查看未裁切原片，默认看完整合成画布 |
+| 素材管理 | `media_list`、`media_import`、`image_download`、`sound_download` | `media_list` 支持 `project` / `shared` / `library` / `all`；项目素材包含时长、宽高/宽高比和视频是否有声 |
+| 主轨与剪辑 | `timeline_get`、`timeline_cut`、`timeline_remove`、`timeline_insert_black` | 每次修改前先查 `timeline_get` 拿真实 `id`；支持 `revision` 防止并发错位 |
+| 精确查看与补丁 | `timeline_inspect`、`timeline_update` | 按 ID 读取和局部更新，未传字段保持原值；改叠加视频倍速需满足 `sourceStart + timing.duration * playbackRate <= sourceFileEnd` |
+| 叠加媒体 | `timeline_add_video`、`timeline_add_sticker`、`timeline_add_audio` | 叠加视频 `maskShape` 取 `矩形` / `圆角矩形` / `圆形`；`cameraMode` 取 `pictureInPicture`（摄像头在上）或 `videoInFront`（视频在上），省略则沿用上次手动选择；`timeline_add_audio` 支持 `sourceStart` 卡点、`duration`/`end`、`fadeIn`/`fadeOut` 过渡融合及 `lane: 0` 专用背景音乐轨 |
+| 运镜与标注 | `pointer_events`、`zoom_add`、`motion3d_add`、`camera_motion_add`、`highlight_add` | `pointer_events` 仅属于对应录屏源，切勿套到其他录屏或叠加视频上；`zoom_add` 支持 `target: "recording"` 或 `"overlayVideo"`；`camera_motion_add` 在摄像头全屏与圆形/方形等画中画之间切换；`highlight_add` 的 spotlight 默认自动吸附附近真实边缘并估算圆角，刻意框选非边缘区域时传 `snapEdges: false` |
+| 语音与字幕 | `audio_transcribe`、`audio_analyze_edits`、`audio_analyze_beats`、`audio_export`、`subtitles_get`、`subtitles_set_from_words`、`subtitles_update_text`、`subtitles_align_to_speech`、`subtitles_set`、`subtitles_style` | 改字幕或剪口播前先读 `app_help` 对应专项规范；配背景音乐先调 `audio_analyze_beats` 获取 BPM/downbeats/drops 再配乐卡点 |
+| 动效与音效 | `template_read`、`html_create`、`html_update`、`html_preview`、`sound_create` | 修改已有动效一律用 `html_update(id, html)` 保留元素 ID，不要删了重建 |
+| 全片设置 | `settings_get`、`settings_set`、`app_help` | 先 `settings_get` 再只改用户要求的字段 |
+
+## 四、通用剪辑与交付原则
+
+1. **多源区分**：主轨片段附带 `source`（`id`、`name`、`start`、`end`），同一段录屏可能出现多次，编辑具体出现位置时必须传该片段的 `id`。
+2. **轨道选择**：任何组件都可放在叠加轨（`overlay`，保留原片画面与声音）或主轨（`main`，插入独立时间并后移后续片段）；遵循用户指定，未指定时按是否需要保留原片声音决定。
+3. **局部缩放**：`zoom_add` 的 `start` 是开始放大时刻，`end` 是开始还原时刻；同对象相邻关注点可用一段长缩放覆盖，相连片段可在不同焦点间平滑移动而不必回 1×，结合 `zoomJoins` 检查衔接。
+4. **单轮一步撤销**：每一轮对话在 ARay Studio 中自动合并为一步撤销。完成后清晰汇报**实际改了什么**，便于用户复核或一键撤销。
